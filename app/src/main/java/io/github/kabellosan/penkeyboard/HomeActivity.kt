@@ -77,10 +77,16 @@ class HomeActivity : Activity(), InkView.Listener {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
             addView(LinearLayout(this@HomeActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(pad, pad, pad, 0)
-                addView(clock)
-                addView(date)
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(pad, pad, 0, 0)
+                addView(LinearLayout(this@HomeActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(clock)
+                    addView(date)
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                // Always in sight: the way back to Pen Keyboard's setup.
+                addView(button("Settings") { openSettings() },
+                    LinearLayout.LayoutParams(WRAP_CONTENT, (56 * dp).toInt()).apply { gravity = Gravity.TOP })
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(ink, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -172,6 +178,7 @@ class HomeActivity : Activity(), InkView.Listener {
         val read = texts.firstOrNull().orEmpty()
 
         if (texts.take(3).any { AppMatcher.norm(it) in BOOX_WORDS }) { openBoox(); return }
+        if (texts.take(3).any { AppMatcher.norm(it) in SETTINGS_WORDS }) { openSettings(); return }
 
         val apps = matcher ?: AppMatcher(this).also { matcher = it }
         // Home is already here: leave the Home action out.
@@ -228,6 +235,10 @@ class HomeActivity : Activity(), InkView.Listener {
         }
     }
 
+    private fun openSettings() {
+        startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     private fun needHelper() {
         status.text = "That needs Pen Keyboard helper on (Accessibility settings)"
     }
@@ -236,7 +247,7 @@ class HomeActivity : Activity(), InkView.Listener {
         main.removeCallbacks(recognizeRunnable)
         ink.clear()
         choices.removeAllViews()
-        status.text = "Write an app name, an action, or Boox"
+        status.text = "Write an app name, an action, Boox or Settings"
     }
 
     private fun button(label: String, onClick: () -> Unit) = TextView(this).apply {
@@ -253,5 +264,7 @@ class HomeActivity : Activity(), InkView.Listener {
     companion object {
         /** Written words that open Boox's own home (Library, Notes, Apps). */
         private val BOOX_WORDS = setOf("boox", "box", "library", "bibliotek", "apps")
+        /** Written words that open Pen Keyboard's setup. */
+        private val SETTINGS_WORDS = setOf("settings", "setup", "indstillinger", "pen keyboard", "penkeyboard", "keyboard")
     }
 }
