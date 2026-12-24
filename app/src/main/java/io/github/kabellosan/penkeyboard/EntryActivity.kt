@@ -2,6 +2,7 @@ package io.github.kabellosan.penkeyboard
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 
@@ -35,9 +36,13 @@ class EntryActivity : Activity() {
 
     private fun overAnApp(): Boolean {
         val before = PenButtonProbe.instance?.lastApp
-        val home = packageManager.resolveActivity(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
-        val over = before != null && before != home && before != packageName &&
+        // Every app that can be Home counts as a home screen: with Pen Home as the
+        // default (or none chosen), Boox's launcher is still where the icon is tapped.
+        val homes = packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL)
+            .map { it.activityInfo.packageName }.toSet() - "com.android.settings"
+        val home = homes.joinToString()
+        val over = before != null && before !in homes && before != packageName &&
             before != "com.android.systemui" && !before.contains("packageinstaller")
         PenButtonProbe.record(this, "Opened over ${before ?: "unknown (helper off?)"} (home: $home)" +
             if (over) " → Commands" else "")

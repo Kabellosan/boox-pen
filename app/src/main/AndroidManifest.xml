@@ -101,6 +101,23 @@
             </intent-filter>
         </activity>
 
+        <!-- Pen Home (test): can be the Home app. Press Home and pick it, or set it in
+             Settings, Apps, Default apps, Home app. Writing "Boox" opens Boox's home. -->
+        <activity
+            android:name=".HomeActivity"
+            android:exported="true"
+            android:label="@string/home_name"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="io.github.kabellosan.penkeyboard.home">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
