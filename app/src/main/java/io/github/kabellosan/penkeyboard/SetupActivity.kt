@@ -68,6 +68,13 @@ class SetupActivity : Activity() {
         root.addView(button("Open Accessibility settings") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        root.addView(button("Pen Home (test): open it") {
+            startActivity(Intent(this, HomeActivity::class.java))
+        })
+        root.addView(button("Pen Home (test): choose the Home app") {
+            try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+            catch (e: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        })
         root.addView(button("Pen shortcuts: what the pen and page buttons do") {
             startActivity(Intent(this, ShortcutsActivity::class.java))
         })

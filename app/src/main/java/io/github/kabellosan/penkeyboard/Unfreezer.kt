@@ -64,8 +64,8 @@ class Unfreezer(private val service: AccessibilityService) {
         lastLabels = ""
         trail.clear()
         try {
-            service.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // Boox's home by name: with Pen Home as the default, plain Home would land on us.
+            service.startActivity(BooxHome.intent(service))
         } catch (e: Exception) {
             finish("couldn't go home: ${e.message}")
             return
