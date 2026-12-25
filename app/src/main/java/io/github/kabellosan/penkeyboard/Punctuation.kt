@@ -80,6 +80,44 @@ object Punctuation {
         return read
     }
 
+    /**
+     * The mark that ends [strokes], if the last stroke is a comma or period written
+     * right after a word ("aye,"), which ML Kit often reads as a letter ("ayer").
+     * Its place gives it away: an r or s starts up at the top of the small letters,
+     * a comma starts down at the line. So the last stroke must be small, come after
+     * the rest, and start below the middle of most of the other strokes.
+     * "," or "." (a dot), or null if the word ends in a letter.
+     */
+    fun trailingMark(strokes: List<Stroke>, wordHeight: Float): String? {
+        if (strokes.size < 2 || strokes.any { it.size == 0 }) return null
+        val last = strokes.last()
+        val rest = strokes.dropLast(1)
+        val w = last.xs.max() - last.xs.min()
+        val h = last.ys.max() - last.ys.min()
+        if (maxOf(w, h) > 0.45f * wordHeight) return null
+        // After the word, not a stroke added back inside it.
+        val restRight = rest.maxOf { it.xs.max() }
+        if ((last.xs.min() + last.xs.max()) / 2 < restRight - 0.1f * wordHeight) return null
+        // Starts low: below the middle of the typical letter stroke.
+        val middles = rest.map { (it.ys.min() + it.ys.max()) / 2 }.sorted()
+        val middle = middles[middles.size / 2]
+        if (last.ys.min() <= middle) return null
+        return if (maxOf(w, h) < 0.12f * wordHeight) "." else ","
+    }
+
+    /**
+     * The guess to type when the word ends in [mark] but ML Kit's best guess [read]
+     * ends in a letter: the first guess in [guesses] (best first) that is a word
+     * followed by [mark], or else null.
+     */
+    fun withMark(read: String, mark: String, guesses: List<String>): String? {
+        if (read.trim().lastOrNull()?.isLetter() != true) return null
+        return guesses.firstOrNull { g ->
+            val t = g.trim()
+            t.length >= 2 && t.endsWith(mark) && t.dropLast(1).any { it.isLetter() } && t.dropLast(1).last().isLetterOrDigit()
+        }?.trim()
+    }
+
     /** Commas first, so a wrong guess is one tap away; shown when [best] is a mark. */
     fun markChoices(best: String?): List<String> =
         if (best == "," || best == "." || best == "-") listOf(",", ".", "-") else emptyList()

@@ -932,9 +932,9 @@ class PenIME : InputMethodService(), InkView.Listener {
         for (lang in recognizer.languages) {
             recognizer.recognize(lang, strokes, w, h, pre) { candidates ->
                 results[lang] = candidates
-                if (results.size == recognizer.languages.size) {
-                    val read = results[activeLang]?.firstOrNull()
-                        ?: results.values.firstNotNullOfOrNull { it.firstOrNull() }
+                if (results.size == recognizer.languages.size) withTrailingMark(results, strokes, w, h, pre) { res, wordStrokes ->
+                    val read = res[activeLang]?.firstOrNull()
+                        ?: res.values.firstNotNullOfOrNull { it.firstOrNull() }
                     // A lone tick, dot or slash is a comma or period, not whatever ML Kit guessed.
                     val best = Punctuation.pick(strokes, wordHeight, read)
                     // Short reads go in the key log, so a misread mark can be traced.
@@ -943,12 +943,42 @@ class PenIME : InputMethodService(), InkView.Listener {
                         PenButtonProbe.record(this, "Ink: ${strokes.size} stroke(s), read \"$read\" ($codes), typed \"$best\"")
                     }
                     if (best != null) commitWord(best, pre)
-                    if (best != null && best == read && best.any { it.isLetter() }) words.remember(results)
-                    if (best == read && read != null && read.count { it.isLetter() } >= 2) learnWordHeight(strokes)
-                    showCandidates(results, Punctuation.markChoices(best), best)
+                    if (best != null && best == read && best.any { it.isLetter() }) words.remember(res)
+                    if (best == read && read != null && read.count { it.isLetter() } >= 2) learnWordHeight(wordStrokes)
+                    showCandidates(res, Punctuation.markChoices(best), best)
                     then?.invoke()
                 }
             }
+        }
+    }
+
+    /**
+     * A word with a comma or period after it ("aye,") often comes back as a word
+     * ending in a letter ("ayer"). When the last stroke sits where a comma sits,
+     * this puts ML Kit's own "aye," guess first, or if it has none, reads the word
+     * without the last stroke and adds the mark. The letter reading stays among the
+     * guesses, one tap away. Calls [done] with the guesses and the word's own strokes.
+     */
+    private fun withTrailingMark(
+        results: Map<String, List<String>>, strokes: List<Stroke>, w: Float, h: Float, pre: String,
+        done: (Map<String, List<String>>, List<Stroke>) -> Unit
+    ) {
+        val read = results[activeLang]?.firstOrNull() ?: results.values.firstNotNullOfOrNull { it.firstOrNull() }
+        val mark = Punctuation.trailingMark(strokes, wordHeight)
+        if (read == null || mark == null || read.trim().lastOrNull()?.isLetter() != true) { done(results, strokes); return }
+        val word = strokes.dropLast(1)
+        fun lead(text: String): Map<String, List<String>> {
+            PenButtonProbe.record(this, "Ink: last stroke looks like \"$mark\", read \"$read\", typed \"$text\"")
+            val own = results[activeLang].orEmpty()
+            return results + (activeLang to listOf(text) + own.filter { it.trim() != text })
+        }
+        val guesses = (listOf(activeLang) + recognizer.languages.filter { it != activeLang })
+            .flatMap { results[it].orEmpty().take(5) }
+        Punctuation.withMark(read, mark, guesses)?.let { done(lead(it), word); return }
+        recognizer.recognize(activeLang, word, w, h, pre) { candidates ->
+            val bare = candidates.firstOrNull()?.trim()
+            if (bare.isNullOrEmpty() || bare.last().isLetterOrDigit().not()) done(results, strokes)
+            else done(lead(bare + mark), word)
         }
     }
 
