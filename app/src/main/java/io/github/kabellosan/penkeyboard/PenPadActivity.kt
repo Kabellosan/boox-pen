@@ -171,6 +171,10 @@ class PenPadActivity : Activity(), InkView.Listener {
             }
             Action.BACK -> flushThen { finish() }
             Action.PEN_PAD -> {}
+            Action.SETTINGS -> flushThen {
+                startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                finish()
+            }
             Action.NEW_LINE -> flushThen { insert("\n") }
             Action.COMMA -> flushThen { insertWord(",", helper?.textBeforeCursor(20).orEmpty()) }
             Action.PERIOD -> flushThen { insertWord(".", helper?.textBeforeCursor(20).orEmpty()) }

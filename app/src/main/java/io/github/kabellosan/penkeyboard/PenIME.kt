@@ -208,7 +208,10 @@ class PenIME : InputMethodService(), InkView.Listener {
         keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         langKey = key(activeLang.uppercase()) { toggleLanguage() }
         keys.addView(langKey, weight(1f))
-        keys.addView(key("⌨") { switchKeyboard() }, weight(1f))
+        keys.addView(key("⌨") { switchKeyboard() }.apply {
+            // Settings and updates, always one press away, whatever the app icon opens.
+            setOnLongClickListener { openSettings(); true }
+        }, weight(1f))
         fullKey = key("Full") { setFullScreen(!fullScreen) }
         fullKey.setOnLongClickListener { toggleDotted(); true }
         keys.addView(fullKey, weight(1.2f))
@@ -744,6 +747,12 @@ class PenIME : InputMethodService(), InkView.Listener {
     private val keyboardActions = setOf(Action.NONE, Action.LANG, Action.FULL_SCREEN, Action.DELETE_WORD,
         Action.QUICK_PAD, Action.SHOW_KEYBOARD, Action.HIDE_KEYBOARD)
 
+    /** The setup screen (settings, shortcuts, updates), over whatever is open. */
+    private fun openSettings() {
+        requestHideSelf(0)
+        startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     private fun performNow(action: Action) {
         when (action) {
             Action.NONE -> {}
@@ -758,6 +767,7 @@ class PenIME : InputMethodService(), InkView.Listener {
             Action.PEN_PAD -> flushThen {
                 startActivity(Intent(this, PenPadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
+            Action.SETTINGS -> flushThen { openSettings() }
             Action.DELETE_WORD -> {
                 main.removeCallbacks(commitRunnable)
                 if (hasView && ink.strokes.isNotEmpty()) ink.clear() else deleteLastWord()

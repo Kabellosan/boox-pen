@@ -192,6 +192,7 @@ class PenButtonProbe : AccessibilityService() {
             // Pad Launch lives in the keyboard now; its own screen only if the keyboard isn't running.
             Action.QUICK_PAD -> if (!PenIME.showSelf(this, commands = true)) launch(Intent(this, LauncherActivity::class.java))
             Action.PEN_PAD -> launch(Intent(this, PenPadActivity::class.java))
+            Action.SETTINGS -> launch(Intent(this, SetupActivity::class.java))
             Action.FULL_SCREEN -> if (PenIME.shown) PenIME.toggleFullScreen()
             Action.SEND -> pressEnter()
             Action.HIDE_KEYBOARD -> PenIME.instance?.requestHideSelf(0)
