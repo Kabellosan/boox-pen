@@ -85,7 +85,8 @@ object Punctuation {
      * right after a word ("aye,"), which ML Kit often reads as a letter ("ayer").
      * Its place gives it away: an r or s starts up at the top of the small letters,
      * a comma starts down at the line. So the last stroke must be small, come after
-     * the rest, and start below the middle of most of the other strokes.
+     * the rest, start below the middle of most of the other strokes, and be a tick
+     * rather than a loop.
      * "," or "." (a dot), or null if the word ends in a letter.
      */
     fun trailingMark(strokes: List<Stroke>, wordHeight: Float): String? {
@@ -102,7 +103,19 @@ object Punctuation {
         val middles = rest.map { (it.ys.min() + it.ys.max()) / 2 }.sorted()
         val middle = middles[middles.size / 2]
         if (last.ys.min() <= middle) return null
-        return if (maxOf(w, h) < 0.12f * wordHeight) "." else ","
+        if (maxOf(w, h) < 0.12f * wordHeight) return "."
+        // A comma is a short tick, not a loop: an o or e written small and low after
+        // a tall letter ("So") curls round, so its ink is long for its size, and wide.
+        if (w > 1.6f * h) return null
+        if (pathLength(last) > 2f * maxOf(w, h)) return null
+        return ","
+    }
+
+    /** How far the pen travelled along [s]. */
+    private fun pathLength(s: Stroke): Float {
+        var len = 0f
+        for (i in 1 until s.size) len += kotlin.math.hypot(s.xs[i] - s.xs[i - 1], s.ys[i] - s.ys[i - 1])
+        return len
     }
 
     /**
