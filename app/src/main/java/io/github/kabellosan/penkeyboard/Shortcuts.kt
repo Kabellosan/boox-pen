@@ -49,6 +49,7 @@ data class Action(val code: String) {
         SCROLL_DOWN -> "Scroll down"
         NEXT_PAGE -> "Next page"
         PREVIOUS_PAGE -> "Previous page"
+        SETTINGS -> "Pen Keyboard settings"
         else -> if (BooxTools.isTool(this)) BooxTools.label(this) else app?.let { c ->
             val name = runCatching { pm.getActivityInfo(c, 0).loadLabel(pm).toString() }.getOrNull()
             "Open ${name ?: c.packageName}"
@@ -86,11 +87,12 @@ data class Action(val code: String) {
         val SCROLL_DOWN = Action("scroll_down")
         val NEXT_PAGE = Action("next_page")
         val PREVIOUS_PAGE = Action("previous_page")
+        val SETTINGS = Action("settings")
         val BUILT_IN = listOf(
             NONE, SEND, NEW_LINE, COMMA, PERIOD, LANG, QUICK_PAD, PEN_PAD, FULL_SCREEN, HIDE_KEYBOARD, SHOW_KEYBOARD,
             DELETE_WORD, UNDO, CURSOR_START, CURSOR_END, SELECT_ALL, COPY, PASTE,
             BACK, HOME, RECENTS, NOTIFICATIONS, SCREENSHOT, QUICK_NOTE,
-            PEN_SCROLL, SCROLL_UP, SCROLL_DOWN, NEXT_PAGE, PREVIOUS_PAGE,
+            PEN_SCROLL, SCROLL_UP, SCROLL_DOWN, NEXT_PAGE, PREVIOUS_PAGE, SETTINGS,
         )
 
         /** Edits on the text field, done the same way wherever the shortcut came from. */

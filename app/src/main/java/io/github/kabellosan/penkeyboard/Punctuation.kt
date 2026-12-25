@@ -80,6 +80,57 @@ object Punctuation {
         return read
     }
 
+    /**
+     * The mark that ends [strokes], if the last stroke is a comma or period written
+     * right after a word ("aye,"), which ML Kit often reads as a letter ("ayer").
+     * Its place gives it away: an r or s starts up at the top of the small letters,
+     * a comma starts down at the line. So the last stroke must be small, come after
+     * the rest, start below the middle of most of the other strokes, and be a tick
+     * rather than a loop.
+     * "," or "." (a dot), or null if the word ends in a letter.
+     */
+    fun trailingMark(strokes: List<Stroke>, wordHeight: Float): String? {
+        if (strokes.size < 2 || strokes.any { it.size == 0 }) return null
+        val last = strokes.last()
+        val rest = strokes.dropLast(1)
+        val w = last.xs.max() - last.xs.min()
+        val h = last.ys.max() - last.ys.min()
+        if (maxOf(w, h) > 0.45f * wordHeight) return null
+        // After the word, not a stroke added back inside it.
+        val restRight = rest.maxOf { it.xs.max() }
+        if ((last.xs.min() + last.xs.max()) / 2 < restRight - 0.1f * wordHeight) return null
+        // Starts low: below the middle of the typical letter stroke.
+        val middles = rest.map { (it.ys.min() + it.ys.max()) / 2 }.sorted()
+        val middle = middles[middles.size / 2]
+        if (last.ys.min() <= middle) return null
+        if (maxOf(w, h) < 0.12f * wordHeight) return "."
+        // A comma is a short tick, not a loop: an o or e written small and low after
+        // a tall letter ("So") curls round, so its ink is long for its size, and wide.
+        if (w > 1.6f * h) return null
+        if (pathLength(last) > 2f * maxOf(w, h)) return null
+        return ","
+    }
+
+    /** How far the pen travelled along [s]. */
+    private fun pathLength(s: Stroke): Float {
+        var len = 0f
+        for (i in 1 until s.size) len += kotlin.math.hypot(s.xs[i] - s.xs[i - 1], s.ys[i] - s.ys[i - 1])
+        return len
+    }
+
+    /**
+     * The guess to type when the word ends in [mark] but ML Kit's best guess [read]
+     * ends in a letter: the first guess in [guesses] (best first) that is a word
+     * followed by [mark], or else null.
+     */
+    fun withMark(read: String, mark: String, guesses: List<String>): String? {
+        if (read.trim().lastOrNull()?.isLetter() != true) return null
+        return guesses.firstOrNull { g ->
+            val t = g.trim()
+            t.length >= 2 && t.endsWith(mark) && t.dropLast(1).any { it.isLetter() } && t.dropLast(1).last().isLetterOrDigit()
+        }?.trim()
+    }
+
     /** Commas first, so a wrong guess is one tap away; shown when [best] is a mark. */
     fun markChoices(best: String?): List<String> =
         if (best == "," || best == "." || best == "-") listOf(",", ".", "-") else emptyList()
@@ -100,6 +151,19 @@ object Punctuation {
         val leadInLast = last.length - last.trimStart(' ').length
         if (spacesBefore + leadInLast == 0 || prefix.isBlank()) return null
         return (last.length + spacesBefore) to last.trim() + " "
+    }
+
+    /**
+     * How many characters a word delete takes from the end of [before] (the text
+     * before the cursor): the last word with any spaces after it. A line break
+     * goes on its own, so a delete never eats the line above in one step.
+     */
+    fun lastWordLength(before: String): Int {
+        if (before.endsWith("\n")) return 1
+        val spaces = before.length - before.trimEnd(' ', '\t').length
+        val rest = before.dropLast(spaces)
+        if (rest.isEmpty() || rest.endsWith("\n")) return spaces
+        return spaces + (rest.length - rest.trimEnd { !it.isWhitespace() }.length)
     }
 
     /**

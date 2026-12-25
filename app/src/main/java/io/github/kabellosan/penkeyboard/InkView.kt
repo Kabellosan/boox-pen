@@ -108,7 +108,10 @@ class InkView(context: Context, private val listener: Listener) : View(context) 
         }
 
         override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint) {
-            main.post { if (eraserPath != null) moveErase(p.x, p.y, p.timestamp) else current?.add(p.x, p.y, p.timestamp) }
+            main.post {
+                lastPointAt = SystemClock.uptimeMillis()
+                if (eraserPath != null) moveErase(p.x, p.y, p.timestamp) else current?.add(p.x, p.y, p.timestamp)
+            }
         }
 
         override fun onRawDrawingTouchPointListReceived(list: TouchPointList) {
@@ -159,12 +162,27 @@ class InkView(context: Context, private val listener: Listener) : View(context) 
         // Re-opening raw drawing that is already ours resets the SDK mid-word and
         // joins strokes with straight lines, so only do it when asked to.
         if (!force && owner === this && penOn) return
+        if (owner === this && penOn && penBusy()) {
+            // Not during a stroke: that breaks it. Try again when it is done.
+            restartAfterMove("Ink area: set again after a stroke")
+            return
+        }
         try {
             val th = touchHelper ?: TouchHelper.create(this, callback).also { touchHelper = it }
+            if (owner === this && penOn) {
+                // Close it properly first, as hiding and showing does. Setting a new limit
+                // rect on raw drawing that is still on may leave the old ink area in force.
+                th.setRawDrawingEnabled(false)
+                th.closeRawDrawing()
+            }
             owner = this
             th.openRawDrawing()
             val limit = writingRect()
-            th.setLimitRect(limit, emptyList())
+            // One pixel in the corner is left out on purpose. The Go 7 can keep a rectangle
+            // that shows no live ink; an empty list may not clear a hole that another app
+            // or window left behind, and this replaces it. After this and the restart
+            // above, a dead square in Captain's Quarters was gone (build 8, 2026-12-25).
+            th.setLimitRect(limit, listOf(Rect(limit.left, limit.top, limit.left + 1, limit.top + 1)))
             notePlace(limit)
             th.setStrokeStyle(TouchHelper.STROKE_STYLE_FOUNTAIN)
             th.setStrokeWidth(paint.strokeWidth)
@@ -174,6 +192,7 @@ class InkView(context: Context, private val listener: Listener) : View(context) 
             th.setRawDrawingRenderEnabled(true)
             th.setRawDrawingEnabled(true)
             penOn = true
+            if (strokes.isNotEmpty()) redraw()
         } catch (e: Throwable) {
             Log.w(PenApp.TAG, "Onyx TouchHelper unavailable, using plain touch: ${e.message}")
             touchHelper = null
@@ -234,10 +253,12 @@ class InkView(context: Context, private val listener: Listener) : View(context) 
     /** Restarts the pen once the current stroke is done (a restart mid-stroke breaks it). */
     private fun restartAfterMove(why: String) {
         if (owner !== this || !penOn) return
-        if (drawing || eraserPath != null) {
+        if (penBusy()) {
             main.postDelayed({ restartAfterMove(why) }, 300)
             return
         }
+        current = null
+        eraserPath = null
         PenButtonProbe.record(context, "$why, pen restarted")
         startPen(force = true)
     }
@@ -302,6 +323,13 @@ class InkView(context: Context, private val listener: Listener) : View(context) 
         }
     }
 
+    /** When the pen last gave a point (uptime ms). */
+    private var lastPointAt = 0L
+
+    /** Writing or erasing now. A stroke whose end the SDK never reported stops counting. */
+    private fun penBusy() = (drawing || eraserPath != null) &&
+        SystemClock.uptimeMillis() - lastPointAt < STALE_MS
+
     /** True while a stroke is being drawn. */
     val drawing get() = current != null
 
@@ -362,6 +390,7 @@ class InkView(context: Context, private val listener: Listener) : View(context) 
     // ── Shared stroke bookkeeping ───────────────────────────────────
 
     private fun beginStroke(x: Float, y: Float, t: Long) {
+        lastPointAt = SystemClock.uptimeMillis()
         current = Stroke().also { it.add(x, y, t); strokes += it }
         listener.onStrokeStart()
     }
@@ -378,11 +407,13 @@ class InkView(context: Context, private val listener: Listener) : View(context) 
         current = null
         eraserPath = Stroke().also { it.add(x, y, t) }
         eraseStartedAt = SystemClock.uptimeMillis()
+        lastPointAt = eraseStartedAt
         listener.onEraseStart()
     }
 
     private fun moveErase(x: Float, y: Float, t: Long) {
         val path = eraserPath ?: return
+        lastPointAt = SystemClock.uptimeMillis()
         path.add(x, y, t)
         listener.onEraseMove(path)
     }
@@ -488,5 +519,8 @@ class InkView(context: Context, private val listener: Listener) : View(context) 
     companion object {
         /** The InkView that last started raw drawing. */
         private var owner: InkView? = null
+
+        /** No point for this long: the stroke is over. */
+        private const val STALE_MS = 3000L
     }
 }

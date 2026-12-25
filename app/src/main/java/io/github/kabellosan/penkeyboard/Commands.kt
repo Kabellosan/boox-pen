@@ -22,6 +22,7 @@ object Commands {
         listOf("note", "notat", "quick note") to Action.QUICK_NOTE,
         listOf("scroll", "rul") to Action.PEN_SCROLL,
         listOf("pad", "pen pad") to Action.PEN_PAD,
+        listOf("settings", "indstillinger", "setup", "update", "opdater") to Action.SETTINGS,
     )
 
     /**

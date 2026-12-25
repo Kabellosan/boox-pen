@@ -208,7 +208,10 @@ class PenIME : InputMethodService(), InkView.Listener {
         keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         langKey = key(activeLang.uppercase()) { toggleLanguage() }
         keys.addView(langKey, weight(1f))
-        keys.addView(key("⌨") { switchKeyboard() }, weight(1f))
+        keys.addView(key("⌨") { switchKeyboard() }.apply {
+            // Settings and updates, always one press away, whatever the app icon opens.
+            setOnLongClickListener { openSettings(); true }
+        }, weight(1f))
         fullKey = key("Full") { setFullScreen(!fullScreen) }
         fullKey.setOnLongClickListener { toggleDotted(); true }
         keys.addView(fullKey, weight(1.2f))
@@ -218,7 +221,8 @@ class PenIME : InputMethodService(), InkView.Listener {
         commaKey.setOnLongClickListener { commitMark("."); true }
         keys.addView(commaKey, weight(1f))
         keys.addView(key("space") { flushThen { commit(" ", remember = false) } }, weight(1.6f))
-        keys.addView(deleteKey(), weight(2.5f))
+        keys.addView(wordDeleteKey(), weight(1.1f))
+        keys.addView(deleteKey(), weight(1.4f))
         enterKey = key("⏎") { if (commandMode) requestHideSelf(0) else flushThen { enter() } }
         enterKey.setOnLongClickListener { flushThen { commit("\n", remember = false) }; true }
         keys.addView(enterKey, weight(1.5f))
@@ -743,6 +747,12 @@ class PenIME : InputMethodService(), InkView.Listener {
     private val keyboardActions = setOf(Action.NONE, Action.LANG, Action.FULL_SCREEN, Action.DELETE_WORD,
         Action.QUICK_PAD, Action.SHOW_KEYBOARD, Action.HIDE_KEYBOARD)
 
+    /** The setup screen (settings, shortcuts, updates), over whatever is open. */
+    private fun openSettings() {
+        requestHideSelf(0)
+        startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     private fun performNow(action: Action) {
         when (action) {
             Action.NONE -> {}
@@ -757,6 +767,7 @@ class PenIME : InputMethodService(), InkView.Listener {
             Action.PEN_PAD -> flushThen {
                 startActivity(Intent(this, PenPadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
+            Action.SETTINGS -> flushThen { openSettings() }
             Action.DELETE_WORD -> {
                 main.removeCallbacks(commitRunnable)
                 if (hasView && ink.strokes.isNotEmpty()) ink.clear() else deleteLastWord()
@@ -913,9 +924,11 @@ class PenIME : InputMethodService(), InkView.Listener {
     private fun deleteLastWord() {
         val ic = currentInputConnection ?: return
         lastCommitted = null
+        // A selection goes as a whole, like a plain delete would take it.
+        if (!ic.getSelectedText(0).isNullOrEmpty()) { ic.commitText("", 1); return }
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
-        val word = Regex("\\S+\\s*$").find(before)?.value ?: before.takeLastWhile { it.isWhitespace() }
-        if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0)
+        val drop = Punctuation.lastWordLength(before)
+        if (drop > 0) ic.deleteSurroundingText(drop, 0)
     }
 
     private fun recognizeAndCommit(then: (() -> Unit)? = null) {
@@ -932,9 +945,9 @@ class PenIME : InputMethodService(), InkView.Listener {
         for (lang in recognizer.languages) {
             recognizer.recognize(lang, strokes, w, h, pre) { candidates ->
                 results[lang] = candidates
-                if (results.size == recognizer.languages.size) {
-                    val read = results[activeLang]?.firstOrNull()
-                        ?: results.values.firstNotNullOfOrNull { it.firstOrNull() }
+                if (results.size == recognizer.languages.size) withTrailingMark(results, strokes, w, h, pre) { res, wordStrokes ->
+                    val read = res[activeLang]?.firstOrNull()
+                        ?: res.values.firstNotNullOfOrNull { it.firstOrNull() }
                     // A lone tick, dot or slash is a comma or period, not whatever ML Kit guessed.
                     val best = Punctuation.pick(strokes, wordHeight, read)
                     // Short reads go in the key log, so a misread mark can be traced.
@@ -943,12 +956,42 @@ class PenIME : InputMethodService(), InkView.Listener {
                         PenButtonProbe.record(this, "Ink: ${strokes.size} stroke(s), read \"$read\" ($codes), typed \"$best\"")
                     }
                     if (best != null) commitWord(best, pre)
-                    if (best != null && best == read && best.any { it.isLetter() }) words.remember(results)
-                    if (best == read && read != null && read.count { it.isLetter() } >= 2) learnWordHeight(strokes)
-                    showCandidates(results, Punctuation.markChoices(best), best)
+                    if (best != null && best == read && best.any { it.isLetter() }) words.remember(res)
+                    if (best == read && read != null && read.count { it.isLetter() } >= 2) learnWordHeight(wordStrokes)
+                    showCandidates(res, Punctuation.markChoices(best), best)
                     then?.invoke()
                 }
             }
+        }
+    }
+
+    /**
+     * A word with a comma or period after it ("aye,") often comes back as a word
+     * ending in a letter ("ayer"). When the last stroke sits where a comma sits,
+     * this puts ML Kit's own "aye," guess first, or if it has none, reads the word
+     * without the last stroke and adds the mark. The letter reading stays among the
+     * guesses, one tap away. Calls [done] with the guesses and the word's own strokes.
+     */
+    private fun withTrailingMark(
+        results: Map<String, List<String>>, strokes: List<Stroke>, w: Float, h: Float, pre: String,
+        done: (Map<String, List<String>>, List<Stroke>) -> Unit
+    ) {
+        val read = results[activeLang]?.firstOrNull() ?: results.values.firstNotNullOfOrNull { it.firstOrNull() }
+        val mark = Punctuation.trailingMark(strokes, wordHeight)
+        if (read == null || mark == null || read.trim().lastOrNull()?.isLetter() != true) { done(results, strokes); return }
+        val word = strokes.dropLast(1)
+        fun lead(text: String): Map<String, List<String>> {
+            PenButtonProbe.record(this, "Ink: last stroke looks like \"$mark\", read \"$read\", typed \"$text\"")
+            val own = results[activeLang].orEmpty()
+            return results + (activeLang to listOf(text) + own.filter { it.trim() != text })
+        }
+        val guesses = (listOf(activeLang) + recognizer.languages.filter { it != activeLang })
+            .flatMap { results[it].orEmpty().take(5) }
+        Punctuation.withMark(read, mark, guesses)?.let { done(lead(it), word); return }
+        recognizer.recognize(activeLang, word, w, h, pre) { candidates ->
+            val bare = candidates.firstOrNull()?.trim()
+            if (bare.isNullOrEmpty() || bare.last().isLetterOrDigit().not()) done(results, strokes)
+            else done(lead(bare + mark), word)
         }
     }
 
@@ -1140,6 +1183,34 @@ class PenIME : InputMethodService(), InkView.Listener {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
                     main.removeCallbacks(repeatDelete)
+                }
+            }
+            true
+        }
+    }
+
+    /**
+     * Word delete: a tap takes the word before the cursor (with the spaces after
+     * it), or the ink if some is still unread. Held, it keeps taking words.
+     */
+    private val repeatWordDelete: Runnable = object : Runnable {
+        override fun run() { deleteLastWord(); main.postDelayed(this, 450) }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun wordDeleteKey() = key("⌫w") {}.apply {
+        setOnClickListener(null)
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    main.removeCallbacks(commitRunnable)
+                    if (ink.strokes.isNotEmpty()) ink.clear()
+                    else { deleteLastWord(); main.postDelayed(repeatWordDelete, 600) }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    main.removeCallbacks(repeatWordDelete)
                 }
             }
             true
